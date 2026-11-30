@@ -1,0 +1,8 @@
+{
+  "photo_seconds": 8,
+  "sync_minutes": 1,
+  "shuffle": false,
+  "video_sound": false,
+  "fit": "contain",
+  "port": 8765
+}

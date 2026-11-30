@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>화면</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  .slide { position: absolute; inset: 0; width: 100%; height: 100%;
+           object-fit: contain; opacity: 0; transition: opacity 1s ease; background: #000; }
+  .slide.on { opacity: 1; }
+  #empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+           color: #888; font: 500 28px/1.6 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+           text-align: center; }
+</style>
+</head>
+<body>
+<div id="empty">아직 보여줄 사진·영상이 없습니다.<br>깃허브 저장소의 <b>media</b> 폴더에 올려 주세요.</div>
+<script>
+let playlist = [], settings = {}, version = null, pending = null;
+let index = -1, current = null, timer = null;
+
+async function fetchPlaylist() {
+  try {
+    const r = await fetch('/api/playlist', { cache: 'no-store' });
+    const data = await r.json();
+    if (data.version !== version) {
+      version = data.version;
+      pending = data;               // 지금 보여주는 것은 끝까지 보여주고 다음 장부터 반영
+      if (!current) applyPending();
+    }
+  } catch (e) { /* 서버가 잠깐 끊겨도 지금 화면은 유지 */ }
+}
+
+function applyPending() {
+  if (!pending) return;
+  const oldSrc = current && current.dataset.src;
+  settings = pending.settings || {};
+  playlist = pending.items.slice();
+  if (settings.shuffle) playlist.sort(() => Math.random() - 0.5);
+  pending = null;
+  // 지금 보던 파일 위치부터 이어서 진행
+  index = Math.max(-1, playlist.findIndex(it => it.src === oldSrc));
+  document.getElementById('empty').style.display = playlist.length ? 'none' : 'flex';
+  if (!current && playlist.length) next();
+}
+
+function next() {
+  clearTimeout(timer);
+  applyPending();
+  if (!playlist.length) { if (current) { current.remove(); current = null; } return; }
+  index = (index + 1) % playlist.length;
+  show(playlist[index]);
+}
+
+function show(item) {
+  const el = document.createElement(item.type === 'video' ? 'video' : 'img');
+  el.className = 'slide';
+  el.style.objectFit = settings.fit === 'cover' ? 'cover' : 'contain';
+  el.dataset.src = item.src;
+  const url = encodeURI(item.src) + '?v=' + item.v;
+  let shown = false;
+
+  const reveal = () => {
+    if (shown) return; shown = true;
+    const prev = current;
+    current = el;
+    requestAnimationFrame(() => el.classList.add('on'));
+    if (prev) setTimeout(() => prev.remove(), 1100);
+  };
+  const fail = () => { el.remove(); timer = setTimeout(next, 500); };
+
+  if (item.type === 'video') {
+    el.muted = !settings.video_sound;
+    el.playsInline = true;
+    el.preload = 'auto';
+    el.onended = next;
+    el.onerror = fail;
+    el.oncanplay = () => {
+      reveal();
+      el.play().catch(() => { el.muted = true; el.play().catch(fail); });
+    };
+    // 영상 하나뿐이면 반복 재생
+    if (playlist.length === 1) { el.loop = true; el.onended = null;
+      timer = setTimeout(() => { if (pending) next(); else checkSingle(); }, 30000); }
+  } else {
+    el.onload = () => { reveal(); timer = setTimeout(next, (Number(settings.photo_seconds) || 8) * 1000); };
+    el.onerror = fail;
+  }
+  el.src = url;
+  document.body.appendChild(el);
+}
+
+function checkSingle() {
+  timer = setTimeout(() => { if (pending) next(); else checkSingle(); }, 30000);
+}
+
+// 브라우저 전체화면: F 키 또는 더블클릭
+function fullscreen() { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); }
+document.addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') fullscreen();
+  if (e.key === 'ArrowRight' || e.key === ' ') next();
+});
+document.addEventListener('dblclick', fullscreen);
+
+fetchPlaylist();
+setInterval(fetchPlaylist, 15000);
+</script>
+</body>
+</html>
