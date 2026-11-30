@@ -4,7 +4,7 @@
 ObjC.import('Cocoa');
 ObjC.import('WebKit');
 
-const DEFAULT_W = 420, DEFAULT_H = 520;
+const DEFAULT_W = 240, DEFAULT_H = 460;
 var app, win, web, controller, menu, topItem;   // 계속 붙잡아 둬야 사라지지 않음
 
 function scaleWindow(factor) {
@@ -25,18 +25,30 @@ function resetSize() {
   win.setFrameDisplayAnimate($.NSMakeRect(cx - DEFAULT_W / 2, cy - DEFAULT_H / 2, DEFAULT_W, DEFAULT_H), true, true);
 }
 
+// 웹 화면 위에 덮는 투명한 조작판: 마우스는 전부 여기서 받는다
+var dragStart = null;
 ObjC.registerSubclass({
-  name: 'PSOverlayWebView',
-  superclass: 'WKWebView',
+  name: 'PSDragView',
+  superclass: 'NSView',
   methods: {
     'acceptsFirstMouse:': { types: ['bool', ['id']], implementation: function () { return true; } },
     'mouseDown:': {
       types: ['void', ['id']],
       implementation: function (ev) {
-        if (ev.clickCount === 2) { resetSize(); return; }
-        win.performDragWithEvent(ev);
+        if (ev.clickCount === 2) { resetSize(); dragStart = null; return; }
+        const m = $.NSEvent.mouseLocation, f = win.frame;
+        dragStart = { mx: m.x, my: m.y, x: f.origin.x, y: f.origin.y };
       },
     },
+    'mouseDragged:': {
+      types: ['void', ['id']],
+      implementation: function () {
+        if (!dragStart) return;
+        const m = $.NSEvent.mouseLocation;
+        win.setFrameOrigin($.NSMakePoint(dragStart.x + m.x - dragStart.mx, dragStart.y + m.y - dragStart.my));
+      },
+    },
+    'mouseUp:': { types: ['void', ['id']], implementation: function () { dragStart = null; } },
     'scrollWheel:': {
       types: ['void', ['id']],
       implementation: function (ev) {
@@ -48,7 +60,6 @@ ObjC.registerSubclass({
       types: ['void', ['id']],
       implementation: function (ev) { scaleWindow(1 + ev.magnification); },
     },
-    'menuForEvent:': { types: ['id', ['id']], implementation: function () { return menu; } },
   },
 });
 
@@ -109,10 +120,17 @@ function run(argv) {
 
   const config = $.WKWebViewConfiguration.alloc.init;
   config.mediaTypesRequiringUserActionForPlayback = 0;
-  web = $.PSOverlayWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, DEFAULT_W, DEFAULT_H), config);
+  const box = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, DEFAULT_W, DEFAULT_H));
+  web = $.WKWebView.alloc.initWithFrameConfiguration(box.bounds, config);
   web.setValueForKey($.NSNumber.numberWithBool(false), 'drawsBackground');
-  win.contentView = web;
-  win.setFrameAutosaveName('PhotoScreenOverlay');   // 위치·크기 기억
+  web.autoresizingMask = 2 | 16;          // 창 크기에 맞춰 늘어남
+  const pad = $.PSDragView.alloc.initWithFrame(box.bounds);
+  pad.autoresizingMask = 2 | 16;
+  box.addSubview(web);
+  pad.menu = menu;                        // 오른쪽 클릭하면 메뉴
+  box.addSubview(pad);                    // 웹 화면 위에 조작판
+  win.contentView = box;
+  win.setFrameAutosaveName('PhotoScreenOverlay2');   // 위치·크기 기억
   scaleWindow(1);                                   // 기억된 크기가 화면보다 크면 줄임
 
   web.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString('http://127.0.0.1:' + port + '/?overlay=1')));

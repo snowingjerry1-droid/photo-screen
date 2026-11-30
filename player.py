@@ -129,6 +129,13 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
+        if urlparse(self.path).path == "/api/quit":
+            self.send_json({"ok": True})
+            if overlay_proc and overlay_proc.poll() is None:
+                overlay_proc.terminate()
+            log("끄기 요청을 받아 종료합니다.")
+            threading.Timer(0.3, lambda: os._exit(0)).start()
+            return
         if urlparse(self.path).path == "/api/window":
             try:
                 n = int(self.headers.get("Content-Length", 0))

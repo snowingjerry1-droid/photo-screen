@@ -23,9 +23,9 @@
   html.overlay #stage { animation: bob 5s ease-in-out infinite; }
   html.overlay .slide {
     inset: auto; top: 50%; left: 50%; width: auto; height: auto;
-    max-width: calc(100% - 36px); max-height: calc(100% - 36px);
+    max-width: calc(100% - 24px); max-height: calc(100% - 24px);
     border-radius: 18px; background: transparent;
-    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    filter: drop-shadow(0 8px 18px rgba(0,0,0,.35));   /* 누끼(투명 배경) 사진은 모양 따라 그림자 */
     transform: translate(-50%, -50%) scale(.82) rotate(-4deg);
     transition: opacity .7s ease, transform .9s cubic-bezier(.2, .9, .3, 1.25);
   }
@@ -77,6 +77,10 @@ function next() {
   clearTimeout(timer);
   applyPending();
   if (!playlist.length) { if (current) { current.remove(); current = null; } return; }
+  if (playlist.length === 1 && current && current.dataset.src === playlist[0].src) {
+    timer = setTimeout(next, (Number(settings.photo_seconds) || 8) * 1000);
+    return;
+  }
   index = (index + 1) % playlist.length;
   show(playlist[index]);
 }
