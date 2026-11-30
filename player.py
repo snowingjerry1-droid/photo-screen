@@ -37,7 +37,9 @@ DEFAULT_SETTINGS = {
     "video_sound": False,      # true면 영상 소리 켬(브라우저에 따라 막힐 수 있음)
     "fit": "contain",          # contain: 잘리지 않게 / cover: 화면 꽉 채움(가장자리 잘림)
     "port": 8765,
+    "fullscreen": False,       # false면 옮기고 크기 바꿀 수 있는 창으로 띄움
 }
+WINDOW_FILE = ROOT / ".window.json"   # 창 위치·크기 기억(이 컴퓨터에만 저장)
 
 
 def log(msg):
@@ -125,6 +127,19 @@ class Handler(SimpleHTTPRequestHandler):
             return super().do_GET()
         self.send_error(404)
 
+    def do_POST(self):
+        if urlparse(self.path).path == "/api/window":
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                data = json.loads(self.rfile.read(n) or b"{}")
+                win = {k: int(data[k]) for k in ("x", "y", "width", "height")}
+                if win["width"] >= 200 and win["height"] >= 150:
+                    WINDOW_FILE.write_text(json.dumps(win), encoding="utf-8")
+            except Exception:
+                pass
+            return self.send_json({"ok": True})
+        self.send_error(404)
+
 
 def find_chrome():
     candidates = []
@@ -158,13 +173,20 @@ def open_screen(url):
     chrome = find_chrome()
     if chrome:
         profile = ROOT / ".browser-profile"  # 평소 쓰는 브라우저와 분리된 전용 창
-        subprocess.Popen([
-            chrome, f"--app={url}", "--kiosk", "--start-fullscreen",
-            "--autoplay-policy=no-user-gesture-required",
-            "--no-first-run", "--disable-session-crashed-bubble",
-            f"--user-data-dir={profile}",
-        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        log("크롬/엣지 전체화면으로 열었습니다. 끄려면 화면에서 Esc 후 창 닫기(맥: ⌘Q, 윈도우: Alt+F4).")
+        args = [chrome, f"--app={url}", "--autoplay-policy=no-user-gesture-required",
+                "--no-first-run", "--disable-session-crashed-bubble", f"--user-data-dir={profile}"]
+        if load_settings().get("fullscreen"):
+            args += ["--kiosk", "--start-fullscreen"]
+        else:
+            win = {"x": 100, "y": 100, "width": 960, "height": 540}
+            try:
+                win.update(json.loads(WINDOW_FILE.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+            args += [f"--window-position={win['x']},{win['y']}",
+                     f"--window-size={win['width']},{win['height']}"]
+        subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log("화면 창을 열었습니다. 창을 원하는 곳에 끌어다 두면 다음에도 그 자리에 뜹니다. 끄기: 창 닫기(맥 ⌘Q, 윈도우 Alt+F4).")
     else:
         webbrowser.open(url)
         log("기본 브라우저로 열었습니다. 화면을 클릭한 뒤 F 키를 누르면 전체화면이 됩니다.")

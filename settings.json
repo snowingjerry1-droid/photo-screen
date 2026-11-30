@@ -4,5 +4,6 @@
   "shuffle": false,
   "video_sound": false,
   "fit": "contain",
-  "port": 8765
+  "port": 8765,
+  "fullscreen": false
 }
