@@ -16,6 +16,23 @@
   .slide { position: absolute; inset: 0; width: 100%; height: 100%;
            object-fit: contain; opacity: 0; transition: opacity 1s ease; background: #000; }
   .slide.on { opacity: 1; }
+  .slide.off { opacity: 0; }
+
+  /* ===== 맥 화면 위에 띄우기(오버레이) 모드 ===== */
+  html.overlay, html.overlay body { background: transparent; }
+  html.overlay #stage { animation: bob 5s ease-in-out infinite; }
+  html.overlay .slide {
+    inset: auto; top: 50%; left: 50%; width: auto; height: auto;
+    max-width: calc(100% - 36px); max-height: calc(100% - 36px);
+    border-radius: 18px; background: transparent;
+    box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    transform: translate(-50%, -50%) scale(.82) rotate(-4deg);
+    transition: opacity .7s ease, transform .9s cubic-bezier(.2, .9, .3, 1.25);
+  }
+  html.overlay .slide.on  { transform: translate(-50%, -50%) scale(1) rotate(0deg); }
+  html.overlay .slide.off { transform: translate(-50%, -50%) scale(1.08) rotate(3deg); transition-duration: .6s; }
+  html.overlay #empty { inset: 18px; border-radius: 18px; background: rgba(0,0,0,.55); color: #ddd; font-size: 16px; }
+  @keyframes bob { 0%, 100% { transform: translateY(-5px); } 50% { transform: translateY(5px); } }
   #empty { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
            color: #888; font: 500 28px/1.6 -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
            text-align: center; }
@@ -26,6 +43,8 @@
 <div id="stage"></div>
 <div id="zoom"></div>
 <script>
+const OVERLAY = new URLSearchParams(location.search).has('overlay');
+if (OVERLAY) document.documentElement.classList.add('overlay');
 let playlist = [], settings = {}, version = null, pending = null;
 let index = -1, current = null, timer = null;
 
@@ -75,7 +94,7 @@ function show(item) {
     const prev = current;
     current = el;
     requestAnimationFrame(() => el.classList.add('on'));
-    if (prev) setTimeout(() => prev.remove(), 1100);
+    if (prev) { prev.classList.remove('on'); prev.classList.add('off'); setTimeout(() => prev.remove(), 1100); }
   };
   const fail = () => { el.remove(); timer = setTimeout(next, 500); };
 
@@ -112,6 +131,7 @@ let view = { s: 1, x: 0, y: 0 };
 try { Object.assign(view, JSON.parse(localStorage.getItem('view') || '{}')); } catch (e) {}
 let labelTimer;
 function applyView(showLabel) {
+  if (OVERLAY) return;
   view.s = Math.min(10, Math.max(0.1, view.s));
   stage.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   localStorage.setItem('view', JSON.stringify(view));
@@ -131,12 +151,13 @@ function resetView() { view = { s: 1, x: 0, y: 0 }; applyView(true); }
 applyView(false);
 
 window.addEventListener('wheel', e => {
+  if (OVERLAY) return;
   e.preventDefault();
   zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX, e.clientY);
 }, { passive: false });
 
 let drag = null;
-window.addEventListener('pointerdown', e => { drag = { px: e.clientX, py: e.clientY, x: view.x, y: view.y }; });
+window.addEventListener('pointerdown', e => { if (OVERLAY) return; drag = { px: e.clientX, py: e.clientY, x: view.x, y: view.y }; });
 window.addEventListener('pointermove', e => {
   wake();
   if (!drag) return;
@@ -168,7 +189,7 @@ document.addEventListener('dblclick', resetView);
 // 창 위치·크기를 기억해서 다음에 같은 자리에 띄움
 let lastWin = '';
 setInterval(() => {
-  if (document.fullscreenElement) return;
+  if (OVERLAY || document.fullscreenElement) return;
   const w = { x: screenX, y: screenY, width: outerWidth, height: outerHeight };
   const k = JSON.stringify(w);
   if (k !== lastWin) { lastWin = k;

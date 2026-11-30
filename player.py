@@ -38,6 +38,7 @@ DEFAULT_SETTINGS = {
     "fit": "contain",          # contain: 잘리지 않게 / cover: 화면 꽉 채움(가장자리 잘림)
     "port": 8765,
     "fullscreen": False,       # false면 옮기고 크기 바꿀 수 있는 창으로 띄움
+    "mode": "overlay",         # overlay: 맥 화면 위에 테두리 없이 띄움(맥 전용) / window: 브라우저 창
 }
 WINDOW_FILE = ROOT / ".window.json"   # 창 위치·크기 기억(이 컴퓨터에만 저장)
 
@@ -167,8 +168,42 @@ def find_chrome():
     return None
 
 
+OVERLAY_JS = ROOT / "overlay" / "overlay.js"
+overlay_proc = None
+
+
+def open_overlay(port):
+    """맥 화면 위에 테두리 없이 띄운다(맥 기본 osascript 사용, 따로 설치할 것 없음)."""
+    global overlay_proc
+    if sys.platform != "darwin" or not OVERLAY_JS.exists():
+        return False
+    try:
+        overlay_proc = subprocess.Popen(["osascript", "-l", "JavaScript", str(OVERLAY_JS), str(port)],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        time.sleep(1.5)
+        if overlay_proc.poll() is not None:
+            log("화면 위 띄우기 실패, 창으로 엽니다: " + (overlay_proc.stderr.read() or "").strip()[-300:])
+            return False
+        log("맥 화면 위에 띄웠습니다. 끌어서 옮기고, 휠·핀치로 크기 조절, 오른쪽 클릭 → 끄기.")
+        threading.Thread(target=watch_overlay, daemon=True).start()
+        return True
+    except Exception as e:
+        log(f"화면 위 띄우기 실패, 창으로 엽니다: {e}")
+        return False
+
+
+def watch_overlay():
+    """띄운 화면을 '끄기'로 닫으면 프로그램 전체도 끝낸다."""
+    overlay_proc.wait()
+    log("화면을 닫아서 프로그램을 끝냅니다.")
+    os._exit(0)
+
+
 def open_screen(url):
     if "--no-browser" in sys.argv:
+        return
+    settings = load_settings()
+    if settings.get("mode", "overlay") == "overlay" and open_overlay(settings.get("port", 8765)):
         return
     chrome = find_chrome()
     if chrome:
