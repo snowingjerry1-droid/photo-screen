@@ -1,29 +1,39 @@
 // 맥 화면 위에 테두리 없이 사진·영상을 띄운다. 맥 기본 기능(osascript)만 써서 따로 설치할 것이 없다.
 // 실행: osascript -l JavaScript overlay.js 8765
-//   끌기: 위치 이동 / 휠·핀치: 크기 조절 / 더블클릭: 원래 크기 / 오른쪽 클릭: 메뉴(다음 장·끄기 등)
+//   끌기: 위치 이동 / 휠·핀치: 크기 조절 / 더블클릭: 원래 크기 / 오른쪽 클릭: 메뉴(크기 % 막대·다음 장·끄기 등)
 ObjC.import('Cocoa');
 ObjC.import('WebKit');
 
 const DEFAULT_W = 240, DEFAULT_H = 460;
 var app, win, web, controller, menu, topItem;   // 계속 붙잡아 둬야 사라지지 않음
 
-function scaleWindow(factor) {
+var sizeSlider, sizeLabel;
+const MIN_PCT = 20, MAX_PCT = 400;   // 크기 조절 범위(기본 크기 대비 %)
+
+// 창 너비를 정하면 비율은 그대로 두고 가운데를 기준으로 크기를 바꾼다
+function setWidth(targetW, fromSlider) {
   const f = win.frame;
   const vis = (win.screen.isNil() ? $.NSScreen.mainScreen : win.screen).visibleFrame;
   const ratio = f.size.height / f.size.width;
-  // 화면보다 커지지 않게, 너무 작아지지 않게
-  const maxW = Math.min(vis.size.width, vis.size.height / ratio);
-  const w = Math.min(Math.max(f.size.width * factor, 120), maxW);
+  const maxW = Math.min(vis.size.width, vis.size.height / ratio, DEFAULT_W * MAX_PCT / 100);
+  const w = Math.min(Math.max(targetW, DEFAULT_W * MIN_PCT / 100), maxW);
   const h = w * ratio;
   const cx = f.origin.x + f.size.width / 2, cy = f.origin.y + f.size.height / 2;
   win.setFrameDisplay($.NSMakeRect(cx - w / 2, cy - h / 2, w, h), true);
+  updateSizeUI(fromSlider);
 }
 
-function resetSize() {
-  const f = win.frame;
-  const cx = f.origin.x + f.size.width / 2, cy = f.origin.y + f.size.height / 2;
-  win.setFrameDisplayAnimate($.NSMakeRect(cx - DEFAULT_W / 2, cy - DEFAULT_H / 2, DEFAULT_W, DEFAULT_H), true, true);
+function currentPct() { return Math.round(win.frame.size.width / DEFAULT_W * 100); }
+
+function updateSizeUI(fromSlider) {
+  if (!sizeLabel) return;
+  const pct = currentPct();
+  sizeLabel.stringValue = '크기 ' + pct + '%';
+  if (!fromSlider) sizeSlider.doubleValue = pct;
 }
+
+function scaleWindow(factor) { setWidth(win.frame.size.width * factor); }
+function resetSize() { setWidth(DEFAULT_W); }
 
 // 웹 화면 위에 덮는 투명한 조작판: 마우스는 전부 여기서 받는다
 var dragStart = null;
@@ -68,8 +78,10 @@ ObjC.registerSubclass({
   superclass: 'NSObject',
   methods: {
     'nextSlide:': { types: ['void', ['id']], implementation: function () { web.evaluateJavaScriptCompletionHandler('next()', null); } },
-    'bigger:': { types: ['void', ['id']], implementation: function () { scaleWindow(1.15); } },
-    'smaller:': { types: ['void', ['id']], implementation: function () { scaleWindow(1 / 1.15); } },
+    'sizeSlider:': {
+      types: ['void', ['id']],
+      implementation: function (sender) { setWidth(DEFAULT_W * sender.doubleValue / 100, true); },
+    },
     'resetSize:': { types: ['void', ['id']], implementation: function () { resetSize(); } },
     'toggleTop:': {
       types: ['void', ['id']],
@@ -98,9 +110,22 @@ function run(argv) {
   controller = $.PSOverlayController.alloc.init;
   menu = $.NSMenu.alloc.init;
   addItem('다음 장', 'nextSlide:');
-  addItem('크게', 'bigger:');
-  addItem('작게', 'smaller:');
-  addItem('원래 크기', 'resetSize:');
+  menu.addItem($.NSMenuItem.separatorItem);
+  // 크기 막대: 끌면서 %로 자유롭게 조절
+  const sizeView = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 240, 52));
+  sizeLabel = $.NSTextField.labelWithString('크기 100%');
+  sizeLabel.frame = $.NSMakeRect(20, 28, 200, 18);
+  sizeLabel.font = $.NSFont.menuFontOfSize(13);
+  sizeSlider = $.NSSlider.sliderWithValueMinValueMaxValueTargetAction(100, MIN_PCT, MAX_PCT, controller, 'sizeSlider:');
+  sizeSlider.frame = $.NSMakeRect(18, 4, 204, 22);
+  sizeSlider.continuous = true;
+  sizeView.addSubview(sizeLabel);
+  sizeView.addSubview(sizeSlider);
+  const sizeItem = $.NSMenuItem.alloc.init;
+  sizeItem.view = sizeView;
+  menu.addItem(sizeItem);
+  addItem('원래 크기 (100%)', 'resetSize:');
+  menu.addItem($.NSMenuItem.separatorItem);
   topItem = addItem('항상 위에 두기', 'toggleTop:');
   topItem.state = 1;
   menu.addItem($.NSMenuItem.separatorItem);
@@ -131,7 +156,7 @@ function run(argv) {
   box.addSubview(pad);                    // 웹 화면 위에 조작판
   win.contentView = box;
   win.setFrameAutosaveName('PhotoScreenOverlay2');   // 위치·크기 기억
-  scaleWindow(1);                                   // 기억된 크기가 화면보다 크면 줄임
+  scaleWindow(1);                                   // 기억된 크기가 화면보다 크면 줄임, 크기 막대 맞춤
 
   web.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString('http://127.0.0.1:' + port + '/?overlay=1')));
   win.orderFrontRegardless;
