@@ -244,8 +244,7 @@ def main():
     mimetypes.add_type("image/avif", ".avif")
 
     if (ROOT / ".git").exists():
-        log("깃허브에서 최신 사진·영상을 받는 중...")
-        git_pull()
+        # 화면은 바로 띄우고, 깃허브 동기화는 뒤에서 진행(인터넷이 느려도 기다리지 않음)
         threading.Thread(target=sync_loop, daemon=True).start()
     else:
         log("이 폴더는 깃 저장소가 아니라서 자동 동기화 없이 media 폴더만 보여줍니다.")
