@@ -1,6 +1,6 @@
 // 맥 화면 위에 테두리 없이 사진·영상을 띄운다. 맥 기본 기능(osascript)만 써서 따로 설치할 것이 없다.
 // 실행: osascript -l JavaScript overlay.js 8765
-//   끌기: 위치 이동 / 휠·핀치: 크기 조절 / 더블클릭: 원래 크기 / 오른쪽 클릭: 메뉴(크기 % 막대·다음 장·끄기 등)
+//   끌기: 위치 이동 / 휠·핀치: 크기 조절 / 더블클릭: 원래 크기 / 오른쪽 클릭: 메뉴(크기 조절 창·다음 장·끄기 등)
 ObjC.import('Cocoa');
 ObjC.import('WebKit');
 
@@ -29,7 +29,105 @@ function updateSizeUI(fromSlider) {
   if (!sizeLabel) return;
   const pct = currentPct();
   sizeLabel.stringValue = '크기 ' + pct + '%';
-  if (!fromSlider) sizeSlider.doubleValue = pct;
+  if (!fromSlider) placeKnob(pct);
+}
+
+// 크기 조절 창: 막대를 끌어서 %로 자유롭게 조절
+var sizePanel;
+// 직접 만든 크기 막대: 누르거나 끌면 그 위치의 %로 바로 바뀐다
+var barFill, barKnob;
+const BAR_W = 252, BAR_PAD = 10;
+function pctFromX(x) {
+  const t = Math.min(Math.max((x - BAR_PAD) / (BAR_W - BAR_PAD * 2), 0), 1);
+  return MIN_PCT + t * (MAX_PCT - MIN_PCT);
+}
+function xFromPct(pct) {
+  const t = (Math.min(Math.max(pct, MIN_PCT), MAX_PCT) - MIN_PCT) / (MAX_PCT - MIN_PCT);
+  return BAR_PAD + t * (BAR_W - BAR_PAD * 2);
+}
+function placeKnob(pct) {
+  if (!barKnob) return;
+  const x = xFromPct(pct);
+  barFill.frame = $.NSMakeRect(BAR_PAD, 10, Math.max(x - BAR_PAD, 0), 4);
+  barKnob.frame = $.NSMakeRect(x - 9, 3, 18, 18);
+}
+ObjC.registerSubclass({
+  name: 'PSSizeBar',
+  superclass: 'NSView',
+  methods: {
+    'acceptsFirstMouse:': { types: ['bool', ['id']], implementation: function () { return true; } },
+    'mouseDownCanMoveWindow': { types: ['bool', []], implementation: function () { return false; } },
+    'mouseDown:': {
+      types: ['void', ['id']],
+      implementation: function (ev) {
+        const pt = this.convertPointFromView(ev.locationInWindow, $());
+        const pct = pctFromX(pt.x);
+        setWidth(DEFAULT_W * pct / 100, true);
+        placeKnob(pct);
+      },
+    },
+    'mouseDragged:': {
+      types: ['void', ['id']],
+      implementation: function (ev) {
+        const pt = this.convertPointFromView(ev.locationInWindow, $());
+        const pct = pctFromX(pt.x);
+        setWidth(DEFAULT_W * pct / 100, true);
+        placeKnob(pct);
+      },
+    },
+  },
+});
+
+function layerView(rect, color, radius) {
+  const v = $.NSBox.alloc.initWithFrame(rect);
+  v.boxType = 4;            // 직접 색을 칠하는 상자
+  v.titlePosition = 0;      // 제목 없음
+  v.borderWidth = 0;
+  v.fillColor = color;
+  v.cornerRadius = radius;
+  v.contentViewMargins = $.NSMakeSize(0, 0);
+  return v;
+}
+
+function buildSizePanel() {
+  // 제목줄(1) + 닫기(2) + 작은 도구창(16) + 포커스 안 뺏음(128) + 어두운 HUD(8192)
+  sizePanel = $.NSPanel.alloc.initWithContentRectStyleMaskBackingDefer($.NSMakeRect(0, 0, 280, 70), 1 | 2 | 16 | 128 | 8192, 2, false);
+  sizePanel.title = '사진 크기';
+  sizePanel.level = 3;
+  sizePanel.floatingPanel = true;
+  sizePanel.hidesOnDeactivate = false;
+  sizePanel.releasedWhenClosed = false;
+  sizePanel.collectionBehavior = 1 | 256;
+  sizePanel.movableByWindowBackground = false;   // 막대를 끌 때 창이 따라 움직이지 않게
+  const v = sizePanel.contentView;
+  sizeLabel = $.NSTextField.labelWithString('크기 100%');
+  sizeLabel.frame = $.NSMakeRect(16, 40, 248, 20);
+  sizeLabel.font = $.NSFont.systemFontOfSize(14);
+  const art = $.NSView.alloc.initWithFrame($.NSMakeRect(14, 8, BAR_W, 24));   // 막대 그림
+  art.addSubview(layerView($.NSMakeRect(BAR_PAD, 10, BAR_W - BAR_PAD * 2, 4), $.NSColor.colorWithWhiteAlpha(0, 0.5), 2));
+  barFill = layerView($.NSMakeRect(BAR_PAD, 10, 0, 4), $.NSColor.systemBlueColor, 2);
+  barKnob = layerView($.NSMakeRect(0, 3, 18, 18), $.NSColor.whiteColor, 9);
+  art.addSubview(barFill);
+  art.addSubview(barKnob);
+  sizeSlider = $.PSSizeBar.alloc.initWithFrame($.NSMakeRect(14, 8, BAR_W, 24));  // 마우스 받는 투명판(맨 위)
+  v.addSubview(sizeLabel);
+  v.addSubview(art);
+  v.addSubview(sizeSlider);
+}
+
+function showSizePanel() {
+  if (!sizePanel) buildSizePanel();
+  updateSizeUI(false);
+  // 사진 바로 아래(공간이 없으면 위)에 띄움
+  const f = win.frame, p = sizePanel.frame;
+  const vis = (win.screen.isNil() ? $.NSScreen.mainScreen : win.screen).visibleFrame;
+  let x = f.origin.x + f.size.width / 2 - p.size.width / 2;
+  let y = f.origin.y - p.size.height - 8;
+  if (y < vis.origin.y) y = f.origin.y + f.size.height + 8;
+  x = Math.min(Math.max(x, vis.origin.x), vis.origin.x + vis.size.width - p.size.width);
+  y = Math.min(Math.max(y, vis.origin.y), vis.origin.y + vis.size.height - p.size.height);
+  sizePanel.setFrameOrigin($.NSMakePoint(x, y));
+  sizePanel.orderFrontRegardless;
 }
 
 function scaleWindow(factor) { setWidth(win.frame.size.width * factor); }
@@ -78,10 +176,7 @@ ObjC.registerSubclass({
   superclass: 'NSObject',
   methods: {
     'nextSlide:': { types: ['void', ['id']], implementation: function () { web.evaluateJavaScriptCompletionHandler('next()', null); } },
-    'sizeSlider:': {
-      types: ['void', ['id']],
-      implementation: function (sender) { setWidth(DEFAULT_W * sender.doubleValue / 100, true); },
-    },
+    'showSizePanel:': { types: ['void', ['id']], implementation: function () { showSizePanel(); } },
     'resetSize:': { types: ['void', ['id']], implementation: function () { resetSize(); } },
     'toggleTop:': {
       types: ['void', ['id']],
@@ -111,19 +206,7 @@ function run(argv) {
   menu = $.NSMenu.alloc.init;
   addItem('다음 장', 'nextSlide:');
   menu.addItem($.NSMenuItem.separatorItem);
-  // 크기 막대: 끌면서 %로 자유롭게 조절
-  const sizeView = $.NSView.alloc.initWithFrame($.NSMakeRect(0, 0, 240, 52));
-  sizeLabel = $.NSTextField.labelWithString('크기 100%');
-  sizeLabel.frame = $.NSMakeRect(20, 28, 200, 18);
-  sizeLabel.font = $.NSFont.menuFontOfSize(13);
-  sizeSlider = $.NSSlider.sliderWithValueMinValueMaxValueTargetAction(100, MIN_PCT, MAX_PCT, controller, 'sizeSlider:');
-  sizeSlider.frame = $.NSMakeRect(18, 4, 204, 22);
-  sizeSlider.continuous = true;
-  sizeView.addSubview(sizeLabel);
-  sizeView.addSubview(sizeSlider);
-  const sizeItem = $.NSMenuItem.alloc.init;
-  sizeItem.view = sizeView;
-  menu.addItem(sizeItem);
+  addItem('크기 조절 (%)…', 'showSizePanel:');
   addItem('원래 크기 (100%)', 'resetSize:');
   menu.addItem($.NSMenuItem.separatorItem);
   topItem = addItem('항상 위에 두기', 'toggleTop:');
