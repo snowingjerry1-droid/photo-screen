@@ -4,3 +4,6 @@ __pycache__/
 .window.json
 overlay/.request
 overlay/.state
+windows/.window.json
+media/.sync.json
+media/*.download

@@ -6,5 +6,6 @@
   "fit": "contain",
   "port": 8765,
   "fullscreen": false,
-  "mode": "overlay"
+  "mode": "overlay",
+  "github_repo": "snowingjerry1-droid/photo-screen"
 }

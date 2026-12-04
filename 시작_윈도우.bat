@@ -1,6 +1,4 @@
 @echo off
+rem Windows: show photos/GIFs on top of the screen (no install needed)
 cd /d "%~dp0"
-chcp 65001 >nul
-python player.py
-if errorlevel 1 py player.py
-pause
+start "" powershell -NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "%~dp0windows\overlay.ps1"
