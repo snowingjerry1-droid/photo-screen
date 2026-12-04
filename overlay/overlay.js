@@ -8,6 +8,31 @@ const DEFAULT_W = 240, DEFAULT_H = 460;
 var app, win, web, controller, menu, topItem;   // 계속 붙잡아 둬야 사라지지 않음
 
 var sizeSlider, sizeLabel;
+
+// ===== 숨기기 / 다시 보이기 =====
+// 숨기면 화면에서만 사라지고 프로그램은 계속 돈다. 「사진 띄우기」 앱(Dock)을 누르면 다시 보인다.
+// 앱과는 overlay 폴더의 작은 파일로 신호를 주고받는다: .request(show/hide) → 이 창, .state ← 지금 상태
+var stateDir = '', shown = true;
+function writeFile(name, text) {
+  if (!stateDir) return;
+  $.NSString.stringWithString(text).writeToFileAtomicallyEncodingError(stateDir + '/' + name, true, 4, null);
+}
+function setShown(on) {
+  shown = on;
+  if (on) win.orderFrontRegardless;
+  else { win.orderOut(null); if (sizePanel) sizePanel.orderOut(null); }
+  writeFile('.state', on ? 'shown' : 'hidden');
+}
+function checkRequest() {
+  if (!stateDir) return;
+  const path = stateDir + '/.request';
+  const fm = $.NSFileManager.defaultManager;
+  if (!fm.fileExistsAtPath(path)) return;
+  const req = ObjC.unwrap($.NSString.stringWithContentsOfFileEncodingError(path, 4, null)) || '';
+  fm.removeItemAtPathError(path, null);
+  if (req.indexOf('show') === 0) setShown(true);
+  else if (req.indexOf('hide') === 0) setShown(false);
+}
 const MIN_PCT = 20, MAX_PCT = 400;   // 크기 조절 범위(기본 크기 대비 %)
 
 // 창 너비를 정하면 비율은 그대로 두고 가운데를 기준으로 크기를 바꾼다
@@ -187,6 +212,8 @@ ObjC.registerSubclass({
       },
     },
     'quit:': { types: ['void', ['id']], implementation: function () { app.terminate(null); } },
+    'hideAll:': { types: ['void', ['id']], implementation: function () { setShown(false); } },
+    'tick:': { types: ['void', ['id']], implementation: function () { checkRequest(); } },
   },
 });
 
@@ -201,6 +228,7 @@ function run(argv) {
   const port = argv.length ? argv[0] : '8765';
   app = $.NSApplication.sharedApplication;
   app.setActivationPolicy(1);   // Dock 아이콘 없이
+  stateDir = argv.length > 1 ? argv[1] : '';
 
   controller = $.PSOverlayController.alloc.init;
   menu = $.NSMenu.alloc.init;
@@ -212,6 +240,7 @@ function run(argv) {
   topItem = addItem('항상 위에 두기', 'toggleTop:');
   topItem.state = 1;
   menu.addItem($.NSMenuItem.separatorItem);
+  addItem('숨기기 (사진 띄우기 앱을 누르면 다시 보임)', 'hideAll:');
   addItem('끄기', 'quit:');
 
   const screen = $.NSScreen.mainScreen.visibleFrame;
@@ -243,5 +272,7 @@ function run(argv) {
 
   web.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString('http://127.0.0.1:' + port + '/?overlay=1')));
   win.orderFrontRegardless;
+  writeFile('.state', 'shown');
+  $.NSTimer.scheduledTimerWithTimeIntervalTargetSelectorUserInfoRepeats(0.5, controller, 'tick:', null, true);
   app.run;
 }

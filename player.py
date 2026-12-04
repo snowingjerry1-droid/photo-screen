@@ -185,7 +185,10 @@ def open_overlay(port):
     if sys.platform != "darwin" or not OVERLAY_JS.exists():
         return False
     try:
-        overlay_proc = subprocess.Popen(["osascript", "-l", "JavaScript", str(OVERLAY_JS), str(port)],
+        for f in (".request", ".state"):   # 지난번 신호 파일 정리
+            (ROOT / "overlay" / f).unlink(missing_ok=True)
+        overlay_proc = subprocess.Popen(["osascript", "-l", "JavaScript", str(OVERLAY_JS), str(port),
+                                         str(ROOT / "overlay")],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         time.sleep(1.5)
         if overlay_proc.poll() is not None:
