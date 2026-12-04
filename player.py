@@ -252,7 +252,13 @@ def main():
     else:
         log("이 폴더는 깃 저장소가 아니라서 자동 동기화 없이 media 폴더만 보여줍니다.")
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    except OSError:
+        # 이미 켜져 있음: 숨겨 둔 화면을 다시 보이게만 하고 끝냄
+        (ROOT / "overlay" / ".request").write_text("show", encoding="utf-8")
+        log("이미 켜져 있어서 화면을 다시 보이게 했습니다.")
+        return
     url = f"http://127.0.0.1:{port}/"
     log(f"화면 주소: {url}  (사진·영상 {len(list_media())}개)")
     threading.Timer(0.8, open_screen, args=[url]).start()
